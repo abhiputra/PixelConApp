@@ -1,7 +1,7 @@
 # PixelForge
-### Retro Anime Pixel Art Creative Workstation
+### Turning your anime artwork to an 8-bit pixelated art :D
 
-A native desktop image processing tool for converting photos and artwork into stylized pixel art with retro anime and Y2K-futurist aesthetics. All processing runs locally — no AI generation, no network dependency.
+A native desktop image processing tool for converting photos and artwork into stylized pixel art with retro anime and Y2K-futurist aesthetics.
 
 ---
 
