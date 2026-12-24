@@ -1,11 +1,29 @@
 # PixelForge
-### Retro Anime Pixel Art Creative Workstation
+### Turning your anime artwork to an 8-bit pixelated art :D
 
-A native desktop image processing tool for converting photos and artwork into stylized pixel art with retro anime and Y2K-futurist aesthetics. All processing runs locally — no AI generation, no network dependency.
+A native desktop image processing tool for converting photos and artwork into stylized pixel art with retro anime and Y2K-futurist aesthetics.
 
 ---
 
 ## Changelog
+
+### v1.3 — Animation Editor (looping GIF / MP4)
+
+**What changed:**
+- New **ANIMATE mode** in the main window (`STILL | ANIMATE` above the preview, or `Ctrl+Shift+A`): turns the picture into a short seamless loop with bob, ghosting, TV echo, glitch and CRT, exported as GIF or MP4.
+- The character can be separated from the background by hand (wand / brush / box) or by loading a transparent PNG. No AI.
+- Fixed a crash (`IndexError` in `quantize_palette`) on images with fewer colors than the palette size, e.g. existing pixel art.
+- New dependency: `imageio-ffmpeg` (ships its own ffmpeg). Run `pip install -r requirements.txt` again.
+
+**Good to know:**
+- The loop is rendered from the source on the block grid, so dither dots are one full block. The still RESULT dithers at full resolution, so it looks finer.
+- In ANIMATE the right panel has two tabs: PIXEL (the usual settings) and ANIMATION. `EXPORT` saves a GIF or MP4 there, and an image in STILL.
+- The VN dialog sits still on top of the loop, above glitch and CRT. It shows while the loop plays and in the GIF / MP4.
+- The VN editor has a blinking ▼ and typewriter text. While typing, the motion loop repeats until the text is done plus 2 s to read it. Texts that need over 15 s are typed faster.
+- The FX sliders are not part of the animation. Palette, dither, color grade and shader are.
+- GIF holds 256 colors. CRT + glitch usually go over that and get rounded; MP4 keeps them all.
+
+---
 
 ### v1.2 — New builtin shader: Warm Glow
 
@@ -102,6 +120,7 @@ PySide6 desktop app: 8-stage image pipeline (pixelate → palette → dither →
 | **Shader Editor** | Write custom pixel shaders in Python/NumPy — live preview, auto-generated param UI |
 | **Palette Editor** | Visual swatch editor, drag-to-reorder, import/export GPL · HEX · ASE |
 | **VN Dialog System** | Composite visual novel textboxes onto the output image |
+| **ANIMATE mode** | Seamless loops with a moving character, glitch, ghosting and CRT, saved as GIF or MP4 |
 | **Export** | PNG · JPEG · BMP at 1× / 2× / 4× upscale |
 
 ---
@@ -148,6 +167,7 @@ Pillow>=10.0.0       — core image I/O and quantization
 numpy>=1.24.0        — vectorized pixel math
 opencv-python>=4.8.0 — blur, remap, color space ops
 scipy>=1.10.0        — KDTree for fast palette lookup
+imageio-ffmpeg>=0.4.9 — bundled ffmpeg for MP4 export
 ```
 
 ---
@@ -195,6 +215,7 @@ UI font, and changing it risks breaking the word-wrap width math there.
 | `Ctrl+Shift+V` | VN Dialog Editor |
 | `Ctrl+Shift+S` | Shader Script Editor |
 | `Ctrl+Shift+P` | Palette Editor |
+| `Ctrl+Shift+A` | Switch STILL / ANIMATE |
 | `Ctrl+Enter` | Run shader (inside Shader Editor) |
 | `F1` | Keyboard shortcut reference |
 
@@ -367,7 +388,11 @@ pixelforge/
 │   ├── fx.py                   # 7 post-processing effects
 │   ├── shader_engine.py        # Shader DSL: parser, sandbox, helpers, builtins
 │   ├── vn_dialog.py            # VN dialog PIL compositor
+│   ├── animation.py            # Pipeline → block grid → animation layers
 │   └── pipeline.py             # 8-stage pipeline orchestrator
+│
+├── pixelmotion/                # Loop engine: selection, effects, GIF/MP4 (UI-free)
+├── tests/                      # python -m pytest
 │
 └── ui/                         # PySide6 UI layer
     ├── style.py                # Full QSS retro-futurist stylesheet
@@ -376,6 +401,7 @@ pixelforge/
     ├── shader_editor.py        # Shader script editor dialog
     ├── palette_editor.py       # Visual palette editor dialog
     ├── dialog_overlay.py       # VN dialog editor dialog
+    ├── animation_editor.py     # ANIMATE mode: canvas + controls
     └── panels/
         ├── controls_panel.py   # All processing knobs + sliders
         └── preview_panel.py    # Zoomable before/after canvas

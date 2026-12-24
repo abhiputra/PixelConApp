@@ -21,7 +21,7 @@ Layout:
   │  MENU BAR                                                       │
   ├────────────┬──────────────────────────────────┬────────────────┤
   │  IMPORT    │                                  │  PROCESSING    │
-  │  PANEL     │       PREVIEW CANVAS             │  ENGINE        │
+  │  PANEL     │       [ STILL | ANIMATE ]        │  ENGINE        │
   │            │   ORIGINAL  │  RESULT            │  CONTROLS      │
   │  [ info ]  │                                  │  [ shader ]    │
   │  [ quick ] │                                  │  [ export ]    │
@@ -29,6 +29,10 @@ Layout:
   ├────────────┴──────────────────────────────────┴────────────────┤
   │  STATUS ········· PROGRESS  [VN] [PALETTE] [SHADER] [EXPORT]   │
   └─────────────────────────────────────────────────────────────────┘
+
+  STILL    before/after preview, EXPORT saves an image
+  ANIMATE  the center becomes the animation canvas, the right panel gets a
+           second tab (PIXEL | ANIMATION), EXPORT saves a GIF or MP4
 """
 
 import os
@@ -36,6 +40,7 @@ from PySide6.QtWidgets import (
     QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
     QFrame, QLabel, QPushButton, QFileDialog,
     QProgressBar, QSizePolicy, QMessageBox, QApplication,
+    QButtonGroup, QStackedWidget, QTabWidget,
 )
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QDragEnterEvent, QDropEvent
@@ -43,7 +48,7 @@ from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QDragEnterEvent, 
 from PIL import Image
 
 from ui.style import (
-    STYLESHEET, INK, MID, ACCENT, THEME, THEMES, DIVIDER_HEIGHT,
+    STYLESHEET, INK, MID, ACCENT, THEME, THEMES, DIVIDER_HEIGHT, SEL_BG, SEL_FG,
     title_bar_css, title_bar_html, small_button_css, divider_css, save_theme,
 )
 from ui.panels.controls_panel import ControlsPanel
@@ -52,6 +57,7 @@ from ui.worker import ProcessingWorker
 from ui.dialog_overlay import VNDialogEditor
 from ui.shader_editor import ShaderEditor
 from ui.palette_editor import PaletteEditor
+from ui.animation_editor import AnimationEditor
 
 
 # ─── Import panel ─────────────────────────────────────────────────────────────
@@ -253,6 +259,8 @@ class MainWindow(QMainWindow):
         # and act on it once the current worker actually finishes/cancels.
         self._rerun_pending: bool = False
 
+        self._vn_config: "dict | None" = None   # active VN dialog, None = off
+
         # Tool windows — created lazily on first open, never destroyed
         self._vn_editor:      "VNDialogEditor | None" = None
         self._shader_editor:  "ShaderEditor   | None" = None
@@ -299,7 +307,7 @@ class MainWindow(QMainWindow):
         vm = bar.addMenu("VIEW")
         for mode in ("ORIGINAL", "RESULT", "SPLIT"):
             a = vm.addAction(mode)
-            a.triggered.connect(lambda _, m=mode: self._preview._set_mode(m))
+            a.triggered.connect(lambda _, m=mode: self._show_still(m))
         vm.addSeparator()
         self._act(vm, "Reset Zoom / Pan", self._preview_reset_zoom, "Ctrl+0")
 
@@ -325,6 +333,7 @@ class MainWindow(QMainWindow):
         tm.addSeparator()
         self._act(tm, "Shader Editor…",    self._open_shader_editor,  "Ctrl+Shift+S")
         self._act(tm, "Palette Editor…",   self._open_palette_editor, "Ctrl+Shift+P")
+        self._act(tm, "Still / Animate Mode", self._toggle_mode, "Ctrl+Shift+A")
 
         # HELP
         hm = bar.addMenu("HELP")
@@ -365,8 +374,41 @@ class MainWindow(QMainWindow):
         self._import_panel = ImportPanel()
         mid.addWidget(self._import_panel)
 
+        # Center: STILL | ANIMATE switch on top of the matching view
+        center = QWidget()
+        center_v = QVBoxLayout(center)
+        center_v.setContentsMargins(0, 0, 0, 0)
+        center_v.setSpacing(4)
+
+        switch = QHBoxLayout()
+        switch.setSpacing(4)
+        self._still_btn   = QPushButton("STILL")
+        self._animate_btn = QPushButton("ANIMATE")
+        self._mode_group  = QButtonGroup(self)   # exclusive by default
+        for btn, tip in (
+            (self._still_btn,   "Edit the picture"),
+            (self._animate_btn, "Turn the picture into a loop  (Ctrl+Shift+A)"),
+        ):
+            btn.setCheckable(True)
+            btn.setToolTip(tip)
+            btn.setStyleSheet(
+                small_button_css()
+                + f"QPushButton:checked {{ background: {SEL_BG}; color: {SEL_FG}; }}"
+                + f"QPushButton:disabled {{ color: {MID}; }}"
+            )
+            self._mode_group.addButton(btn)
+            switch.addWidget(btn, 1)
+        self._still_btn.setChecked(True)
+        self._animate_btn.setEnabled(False)   # until an image is loaded
+        center_v.addLayout(switch)
+
         self._preview = PreviewPanel()
-        mid.addWidget(self._preview, 1)
+        self._animation_editor = AnimationEditor()
+        self._views = QStackedWidget()
+        self._views.addWidget(self._preview)
+        self._views.addWidget(self._animation_editor)
+        center_v.addWidget(self._views, 1)
+        mid.addWidget(center, 1)
 
         ctrl_frame = QFrame()
         ctrl_frame.setObjectName("sidePanel")
@@ -392,7 +434,11 @@ class MainWindow(QMainWindow):
         ctrl_v.addWidget(ctrl_hdr)
 
         self._controls = ControlsPanel()
-        ctrl_v.addWidget(self._controls)
+        self._tabs = QTabWidget()
+        self._tabs.addTab(self._controls, "PIXEL")
+        self._tabs.addTab(self._animation_editor.controls, "ANIMATION")
+        self._tabs.tabBar().setVisible(False)   # only needed in ANIMATE mode
+        ctrl_v.addWidget(self._tabs)
         mid.addWidget(ctrl_frame)
 
         root.addWidget(middle, 1)
@@ -420,6 +466,9 @@ class MainWindow(QMainWindow):
         self._bottom.vn_btn.clicked.connect(self._open_vn_editor)
         self._bottom.shader_btn.clicked.connect(self._open_shader_editor)
         self._bottom.palette_btn.clicked.connect(self._open_palette_editor)
+
+        # STILL | ANIMATE
+        self._animate_btn.toggled.connect(self._on_mode_changed)
 
     # ── Drag-and-drop ─────────────────────────────────────────────────────
 
@@ -462,6 +511,8 @@ class MainWindow(QMainWindow):
             self._preview.clear_result()
             self._import_panel.update_info(source=img)
             self._bottom.set_tools_enabled(False)
+            self._animate_btn.setEnabled(True)
+            self._sync_animation()   # don't keep playing the previous picture
             self._bottom.set_status(
                 f"Loaded: {os.path.basename(path)}  ({img.width}×{img.height})"
             )
@@ -595,6 +646,7 @@ class MainWindow(QMainWindow):
         for editor in (self._vn_editor, self._shader_editor, self._palette_editor):
             if editor is not None and editor.isVisible():
                 editor.set_base_image(result)
+        self._sync_animation()
 
         # Rare race: settings changed again right as this run was finishing
         # up (between its last checkpoint and emitting `finished`). Make
@@ -618,6 +670,9 @@ class MainWindow(QMainWindow):
     # ── Export ────────────────────────────────────────────────────────────
 
     def _export_image(self):
+        if self._animating():
+            self._animation_editor.ask_export()
+            return
         if self._result_image is None:
             return
 
@@ -662,15 +717,23 @@ class MainWindow(QMainWindow):
     def _on_vn_accepted(self):
         if self._vn_editor:
             cfg = self._vn_editor.get_config()
-            self._preview.set_vn_config(cfg)
-            self._bottom.set_status(
+            self._set_vn_config(cfg)
+            status = (
                 "VN Dialog ACTIVE — will composite on export" if cfg
                 else "VN Dialog disabled"
             )
+            if cfg and self._animating() and not self._animation_editor.is_playing():
+                status = "VN Dialog ACTIVE — press PLAY LOOP to see it"
+            self._bottom.set_status(status)
 
     def _on_vn_rejected(self):
         if self._vn_editor and self._vn_editor.get_config() is None:
-            self._preview.set_vn_config(None)
+            self._set_vn_config(None)
+
+    def _set_vn_config(self, cfg: "dict | None"):
+        self._vn_config = cfg
+        self._preview.set_vn_config(cfg)
+        self._sync_vn_dialog()
 
     def _open_shader_editor(self):
         """
@@ -773,6 +836,45 @@ class MainWindow(QMainWindow):
             f"Custom palette  ({len(colors)} colors)  sent to pipeline"
         )
 
+    # ── STILL | ANIMATE ───────────────────────────────────────────────────
+
+    def _animating(self) -> bool:
+        return self._animate_btn.isChecked()
+
+    def _toggle_mode(self):
+        if self._source_image is None:
+            self._bottom.set_status("Import an image before switching to ANIMATE")
+            return
+        (self._still_btn if self._animating() else self._animate_btn).setChecked(True)
+
+    def _show_still(self, mode: str):
+        """VIEW menu: ORIGINAL / RESULT / SPLIT only exist in STILL mode."""
+        self._still_btn.setChecked(True)
+        self._preview._set_mode(mode)
+
+    def _on_mode_changed(self, animate: bool):
+        self._sync_animation()
+        self._views.setCurrentWidget(self._animation_editor if animate else self._preview)
+        self._tabs.tabBar().setVisible(animate)
+        self._tabs.setCurrentIndex(1 if animate else 0)
+
+    def _sync_animation(self):
+        """
+        Give the animation the current picture and settings. Does nothing in
+        STILL mode, so the animation costs no time while it isn't shown.
+
+        It gets the SOURCE image plus the pipeline settings, not the result:
+        the loop has to be rendered on the pixel grid, see core/animation.py.
+        """
+        if self._animating():
+            self._sync_vn_dialog()
+            self._animation_editor.set_source(self._source_image, self._controls.config)
+
+    def _sync_vn_dialog(self):
+        if self._animating():
+            still = self._result_image or self._source_image
+            self._animation_editor.set_vn_dialog(self._vn_config, still.width)
+
     def _preview_reset_zoom(self):
         self._preview._reset_zoom()
 
@@ -785,13 +887,14 @@ class MainWindow(QMainWindow):
 </b><br><br>
 <table style="font-family:JetBrains Mono;font-size:11px;color:{INK};" cellspacing="5">
 <tr><td><b>Ctrl+O</b></td><td>Import image</td></tr>
-<tr><td><b>Ctrl+S</b></td><td>Export result</td></tr>
+<tr><td><b>Ctrl+S</b></td><td>Export result (GIF / MP4 in ANIMATE)</td></tr>
 <tr><td><b>F5</b></td><td>Re-process now</td></tr>
 <tr><td><b>Ctrl+0</b></td><td>Reset zoom / pan</td></tr>
 <tr><td colspan="2"><br></td></tr>
 <tr><td><b>Ctrl+Shift+V</b></td><td>VN Dialog Editor</td></tr>
 <tr><td><b>Ctrl+Shift+S</b></td><td>Shader Script Editor</td></tr>
 <tr><td><b>Ctrl+Shift+P</b></td><td>Palette Editor</td></tr>
+<tr><td><b>Ctrl+Shift+A</b></td><td>Switch STILL / ANIMATE</td></tr>
 <tr><td colspan="2"><br></td></tr>
 <tr><td colspan="2" style="color:{MID};">Inside Shader Editor:</td></tr>
 <tr><td><b>Ctrl+Enter</b></td><td>Run shader</td></tr>
@@ -854,4 +957,5 @@ Pixelate → Quantize → Dither → FX → Shader → Scale → Export<br><br>
         for editor in (self._vn_editor, self._shader_editor, self._palette_editor):
             if editor:
                 editor.close()
+        self._animation_editor.shutdown()
         event.accept()

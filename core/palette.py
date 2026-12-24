@@ -107,7 +107,9 @@ def quantize_palette(
             dither=Image.Dither.NONE,
         )
 
+    # Images with fewer colors than n_colors give back a shorter palette.
     raw_palette = quantized_p.getpalette()
+    n_colors = min(n_colors, len(raw_palette) // 3)
     palette_colors = [
         (raw_palette[i * 3], raw_palette[i * 3 + 1], raw_palette[i * 3 + 2])
         for i in range(n_colors)

@@ -77,6 +77,7 @@ class VNDialogEditor(QDialog):
 
         self.setWindowTitle("PixelForge :: VN Dialog Editor")
         self.setMinimumSize(820, 560)
+        self.resize(980, 760)
         self.setModal(False)
         self.setStyleSheet(self.parentWidget().styleSheet() if self.parentWidget() else "")
 
@@ -91,8 +92,18 @@ class VNDialogEditor(QDialog):
         # ── Left: Controls ────────────────────────────────────────────────
         controls_container = QFrame()
         controls_container.setObjectName("sidePanel")
-        controls_container.setFixedWidth(300)
-        controls_layout = QVBoxLayout(controls_container)
+        controls_container.setFixedWidth(330)
+        container_layout = QVBoxLayout(controls_container)
+        container_layout.setContentsMargins(0, 0, 0, 0)
+        container_layout.setSpacing(0)
+
+        # Scrolls when the window is too low; the buttons stay below it
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setFrameShape(QFrame.NoFrame)
+        inner = QWidget()
+        controls_layout = QVBoxLayout(inner)
         controls_layout.setContentsMargins(12, 12, 12, 12)
         controls_layout.setSpacing(8)
 
@@ -202,6 +213,35 @@ class VNDialogEditor(QDialog):
 
         controls_layout.addWidget(self._divider())
 
+        # ── Animation ─────────────────────────────────────────────────────
+        controls_layout.addWidget(self._section("ANIMATION"))
+
+        self._arrow_chk = QCheckBox("Show ▼  (blinks in ANIMATE)")
+        self._arrow_chk.toggled.connect(lambda on: self._update("arrow", on))
+        controls_layout.addWidget(self._arrow_chk)
+
+        self._typing_chk = QCheckBox("Typewriter text  (ANIMATE)")
+        self._typing_chk.toggled.connect(self._on_typing_toggle)
+        controls_layout.addWidget(self._typing_chk)
+
+        speed_row = QHBoxLayout()
+        speed_lbl = QLabel("Letters/sec")
+        speed_lbl.setObjectName("dimLabel")
+        speed_lbl.setFixedWidth(90)
+        self._typing_speed = QSpinBox()
+        self._typing_speed.setRange(5, 60)
+        self._typing_speed.setValue(self._config["typing_speed"])
+        self._typing_speed.setEnabled(False)
+        self._typing_speed.valueChanged.connect(
+            lambda v: self._update("typing_speed", v)
+        )
+        speed_row.addWidget(speed_lbl)
+        speed_row.addWidget(self._typing_speed)
+        speed_row.addStretch()
+        controls_layout.addLayout(speed_row)
+
+        controls_layout.addWidget(self._divider())
+
         # ── Colors ───────────────────────────────────────────────────────
         controls_layout.addWidget(self._section("COLORS"))
 
@@ -225,9 +265,12 @@ class VNDialogEditor(QDialog):
             controls_layout.addLayout(row)
 
         controls_layout.addStretch()
+        scroll.setWidget(inner)
+        container_layout.addWidget(scroll, 1)
 
         # Accept/Cancel
         btn_row = QHBoxLayout()
+        btn_row.setContentsMargins(12, 8, 12, 12)
         apply_btn = QPushButton("APPLY TO EXPORT")
         apply_btn.setObjectName("exportBtn")
         apply_btn.clicked.connect(self.accept)
@@ -235,7 +278,7 @@ class VNDialogEditor(QDialog):
         close_btn.clicked.connect(self.reject)
         btn_row.addWidget(close_btn)
         btn_row.addWidget(apply_btn)
-        controls_layout.addLayout(btn_row)
+        container_layout.addLayout(btn_row)
 
         # ── Right: Preview ────────────────────────────────────────────────
         preview_container = QFrame()
@@ -273,6 +316,10 @@ class VNDialogEditor(QDialog):
     def _on_enable_toggle(self, checked: bool):
         self._enabled = checked
         self._refresh_preview()
+
+    def _on_typing_toggle(self, checked: bool):
+        self._typing_speed.setEnabled(checked)
+        self._update("typewriter", checked)
 
     def _on_opacity_change(self, val: int):
         self._opacity_val.setText(f"{val}%")
