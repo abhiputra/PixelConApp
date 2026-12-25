@@ -1,0 +1,33 @@
+# ----------------------------------------------------------------------
+# PixelForge v1.3 .gitignore
+# Lines starting with # are comments. Each other line is a pattern.
+# A pattern that ends with / matches folders only.
+# A pattern with * matches any characters except /.
+# A leading ! means "do NOT ignore this, even if an earlier line ignores it".
+# ----------------------------------------------------------------------
+
+# Python bytecode caches (generated automatically when code runs)
+__pycache__/
+*.pyc
+
+# Virtual environments (each developer makes their own)
+.venv/
+venv/
+
+# Secrets and local settings (never publish these)
+.env
+
+# Test and tool caches
+.pytest_cache/
+
+# PyInstaller output (rebuilt from main.spec, so don't commit)
+build/
+dist/
+
+# Editor and OS junk
+.vscode/
+Thumbs.db
+desktop.ini
+
+# Keep the PyInstaller spec file, which is needed to rebuild the app
+!main.spec
